@@ -1,0 +1,42 @@
+{
+  "lora_mode": "consumer",
+  "infer_steps": 4,
+  "fps": 24,
+  "enable_cfg": false,
+  "cpu_offload": true,
+  "offload_granularity": "block",
+  "reference_image_resize_mode": "match",
+  "use_adaln_cache": true,
+  "adaln_cache_dir": "/share/models/minimax/adaln_cache",
+  "text_encoder_cpu_offload": true,
+  "text_encoder_offload_granularity": "block",
+  "text_encoder_tensor_parallel": false,
+  "vae_cpu_offload": true,
+  "attn_type": "sage_attn2",
+  "rms_type": "torch_native",
+  "rope_type": "minimax_h3_triton_rope",
+  "feature_caching": "NoCaching",
+  "use_compile": false,
+  "video_flow_shift": 12.0,
+  "audio_flow_shift": 3.0,
+  "scheduler_type": "euler",
+  "vae_spatial_scale_factor": 16,
+  "parallel": null,
+  "dit_quantized": true,
+  "dit_quant_scheme": "int8-q8f",
+  "dit_quantized_ckpt": "/share/models/minimax/quant/minimax_h3_ref2v_int8.safetensors",
+  "lora_configs": [
+    {
+      "path": "/share/models/minimax/lora/minimax_h3_ref2v_turbo_4step_v1.0_768p_bf16.safetensors",
+      "strength": 1.0,
+      "alpha": 128
+    }
+  ],
+  "parallel": {
+    "seq_p_size": 1
+  },
+  "request_defaults": {
+    "num_frames": 124,
+    "size": [544, 960]
+  }
+}

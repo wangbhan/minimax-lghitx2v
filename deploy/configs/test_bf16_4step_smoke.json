@@ -1,0 +1,32 @@
+{
+  "lora_mode": "consumer",
+  "infer_steps": 4,
+  "fps": 24,
+  "enable_cfg": false,
+  "cpu_offload": true,
+  "offload_granularity": "block",
+  "use_adaln_cache": true,
+  "adaln_cache_dir": "/share/models/minimax/adaln_cache_smoke",
+  "text_encoder_cpu_offload": true,
+  "vae_cpu_offload": true,
+  "attn_type": "sage_attn2",
+  "rms_type": "sgl-kernel",
+  "rope_type": "minimax_h3_triton_rope",
+  "feature_caching": "NoCaching",
+  "use_compile": false,
+  "video_flow_shift": 6.0,
+  "audio_flow_shift": 3.0,
+  "scheduler_type": "euler",
+  "vae_spatial_scale_factor": 16,
+  "lora_configs": [
+    {
+      "path": "/share/models/minimax/lora/minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors",
+      "strength": 1.0,
+      "alpha": 128
+    }
+  ],
+  "request_defaults": {
+    "num_frames": 22,
+    "size": [544, 960]
+  }
+}
