@@ -153,10 +153,22 @@ curl http://127.0.0.1:8000/health   # {"status":"ok","backends":{"fl2va":"up","r
 
 ### Ark 协议（网关 8000，异步）
 
+**鉴权**：单密钥机制，通过环境变量 `GATEWAY_API_KEY` 配置（留空则关闭鉴权）。
+除 `/health` 外的所有接口都需要携带密钥，两种请求头任选其一：
+
 ```bash
+-H "Authorization: Bearer <key>"
+-H "X-API-Key: <key>"
+```
+
+密钥错误返回 401。默认密钥见 `deploy/gateway/run_gateway.sh`（生产环境务必修改）。
+
+```bash
+KEY="sk-xxx"
+
 # 创建任务（文本生成；首尾帧/参考图通过 content[] 传 data URL / http URL / 服务器本地路径）
 curl -X POST http://127.0.0.1:8000/api/v3/contents/generations/tasks \
-  -H "Content-Type: application/json" -d '{
+  -H "Content-Type: application/json" -H "Authorization: Bearer $KEY" -d '{
     "model": "MiniMax-H3-T2VA",
     "content": [{"type":"text","text":"integrated_multimodal_description: ..."}],
     "duration": 5, "resolution": "768p", "ratio": "16:9", "seed": 42
@@ -164,11 +176,11 @@ curl -X POST http://127.0.0.1:8000/api/v3/contents/generations/tasks \
 # => {"id":"<task_id>","status":"queued","created_at":...}
 
 # 查询任务（成功时返回 video_url 与 usage.completion_tokens）
-curl http://127.0.0.1:8000/api/v3/contents/generations/tasks/<task_id>
+curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/api/v3/contents/generations/tasks/<task_id>
 
-# 下载结果 / 取消任务
-curl -o out.mp4 http://127.0.0.1:8000/api/v3/files/<task_id>
-curl -X DELETE http://127.0.0.1:8000/api/v3/contents/generations/tasks/<task_id>
+# 下载结果 / 取消任务（同样需要鉴权）
+curl -H "Authorization: Bearer $KEY" -o out.mp4 http://127.0.0.1:8000/api/v3/files/<task_id>
+curl -X DELETE -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/api/v3/contents/generations/tasks/<task_id>
 ```
 
 模型路由规则：`model` 名含 `fl2va`/`t2va` → FL2VA 服务；含 `ref2va` → Ref2VA 服务；
