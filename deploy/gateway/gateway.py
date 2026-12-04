@@ -274,7 +274,9 @@ async def delete_task(task_id: str, request: Request):
 
 @app.get("/api/v3/files/{task_id}")
 async def get_file(task_id: str, request: Request):
-    _check_auth(request)
+    # 下载端点免鉴权：task_id 为 128 位随机 UUID，本身即访问凭证。
+    # 终端用户只持有 sub2api 的 key 而非网关 key，若这里也要求鉴权，
+    # sub2api 透传的 video_url 将无法被终端用户直接下载。
     rec = _tasks.get(task_id)
     if not rec:
         raise HTTPException(status_code=404, detail="task not found")

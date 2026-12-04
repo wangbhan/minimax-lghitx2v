@@ -188,6 +188,26 @@ curl -X DELETE -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/api/v3/cont
 `content[]` 中 `type=image` 两张分别作为首帧/尾帧（fl2av），一张为首帧（i2av）。
 `duration` 4–15 秒，帧数 24fps；`ratio` 如 "16:9"，输出短边固定 768p。
 
+### 外网访问（frpc + sub2api）
+
+生产部署通过 frpc 将 sub2api 与网关暴露到公网（frps: 103.236.80.36）：
+
+| frpc 代理名 | 本地端口 | 公网端口 | 用途 |
+|---|---|---|---|
+| sub2api | 8080 | 8120 | 用户调用入口（管理台 + Ark API） |
+| gateway-api | 8000 | 8110 | video_url 下载出口 |
+
+终端用户的完整调用路径：
+1. `POST http://103.236.80.36:8120/api/v3/contents/generations/tasks`（带 sub2api 用户密钥）
+2. 轮询 `GET .../tasks/{id}` 至 `succeeded`，响应中的 `video_url` 即公网可下载地址
+   （`GATEWAY_PUBLIC_BASE=http://103.236.80.36:8110`）
+3. 直接 GET 该 video_url 下载 mp4——下载接口免鉴权，128 位随机 task_id 本身即访问凭证
+   （终端用户只有 sub2api 密钥、没有网关密钥，故下载不要求网关鉴权）
+
+sub2api 侧配置：OpenAI 平台 API-Key 类型账号，Base URL 指向网关 `/api/v3`，
+勾选 `Seedance (Ark)` 端点能力，`credentials.model_mapping` 配置公开模型名到内部变体的映射，
+计费按成功任务的 `usage.completion_tokens` 扣减。
+
 ### LightX2V 原生 API（8001/8002，POST /v1/tasks/video/）
 
 ```json
