@@ -62,11 +62,18 @@ def _save(task_id: str, backend: str, meta: dict) -> None:
 
 
 def _check_auth(request: Request) -> None:
+    """单密钥鉴权：接受 `Authorization: Bearer <key>` 或 `X-API-Key: <key>`。"""
     if not API_KEY:
         return
     auth = request.headers.get("authorization", "")
-    if auth != f"Bearer {API_KEY}":
-        raise HTTPException(status_code=401, detail="invalid api key")
+    xkey = request.headers.get("x-api-key", "")
+    if auth == f"Bearer {API_KEY}" or xkey == API_KEY:
+        return
+    raise HTTPException(
+        status_code=401,
+        detail="invalid api key",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 def _backend_for(model: str, n_images: int, n_videos: int, n_audios: int) -> str:
@@ -266,7 +273,8 @@ async def delete_task(task_id: str, request: Request):
 
 
 @app.get("/api/v3/files/{task_id}")
-async def get_file(task_id: str):
+async def get_file(task_id: str, request: Request):
+    _check_auth(request)
     rec = _tasks.get(task_id)
     if not rec:
         raise HTTPException(status_code=404, detail="task not found")
