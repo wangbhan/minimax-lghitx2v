@@ -1,0 +1,14 @@
+diff --git a/sageattention/core.py b/sageattention/core.py
+index 96da4c0..a419e17 100644
+--- a/sageattention/core.py
++++ b/sageattention/core.py
+@@ -146,7 +146,8 @@ def sageattn(
+     elif arch == "sm86":
+         return sageattn_qk_int8_pv_fp16_triton(q, k, v, tensor_layout=tensor_layout, is_causal=is_causal, sm_scale=sm_scale, return_lse=return_lse)
+     elif arch == "sm89":
+-        return sageattn_qk_int8_pv_fp8_cuda(q, k, v, tensor_layout=tensor_layout, is_causal=is_causal, sm_scale=sm_scale, return_lse=return_lse, pv_accum_dtype="fp32+fp16")
++        # fp8 PV kernel crashes on this host (driver 560 / CUDA 12.6.85 build); use the verified fp16 kernel
++        return sageattn_qk_int8_pv_fp16_cuda(q, k, v, tensor_layout=tensor_layout, is_causal=is_causal, sm_scale=sm_scale, return_lse=return_lse, pv_accum_dtype="fp32")
+     elif arch == "sm90":
+         return sageattn_qk_int8_pv_fp8_cuda_sm90(q, k, v, tensor_layout=tensor_layout, is_causal=is_causal, sm_scale=sm_scale, return_lse=return_lse, pv_accum_dtype="fp32+fp32")
+     elif arch == "sm120":

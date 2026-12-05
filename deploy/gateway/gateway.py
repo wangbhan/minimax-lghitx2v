@@ -186,9 +186,10 @@ async def create_task(request: Request):
     duration = body.get("duration") or 5
     duration = max(4, min(15, float(duration)))
     num_frames = int(duration * 24)
-    # 安全护栏：>96 帧（约 4s）的序列在 INT8 内核上会触发 CUDA 非法内存访问（见 README 踩坑），
-    # 且一次崩溃会毒化 CUDA 上下文导致后续任务全部秒败。根因修复前钳制到已验证安全值。
-    max_frames = int(os.environ.get("GATEWAY_MAX_FRAMES", "96"))
+    # 安全护栏：24GB 卡实测上限 240 帧（10s）@768p——362 帧显存不足（诚实 OOM 拒绝）。
+    # 历史上 >96 帧 曾因 q8 GEMM 巨型 int32 中间缓冲触发 illegal memory access，
+    # 已在 lightx2v mm_weight.py 中按行分块修复（见 README 踩坑）。
+    max_frames = int(os.environ.get("GATEWAY_MAX_FRAMES", "240"))
     if num_frames > max_frames:
         num_frames = max_frames
     size = _ratio_to_size(body.get("ratio") or "16:9", body.get("resolution") or "768p")

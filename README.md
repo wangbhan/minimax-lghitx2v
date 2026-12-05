@@ -251,6 +251,7 @@ sub2api 侧配置：OpenAI 平台 API-Key 类型账号，Base URL 指向网关 `
 2. **SageAttention sm89 fp8 PV 内核崩溃**（`unspecified launch failure`）：本机 driver 560 /
    CUDA 12.6.85 编译组合下 dispatcher 默认的 fp8 路径不可用，已把 `sageattention/core.py`
    中 sm89 分支改为 fp16 内核（`pv_accum_dtype="fp32"`），GPU 实测 diff=0.034 正常。
+   补丁见 `deploy/patches/sageattention-sm89-fp16.patch`。
 3. **text_encoder 整体上卡 OOM**：`text_encoder_cpu_offload: true` 还必须配
    `text_encoder_offload_granularity: "block"`，否则 63GB 编码器前向时整体驻留 GPU。
 4. **lightx2v 单进程模式缺分布式初始化**：server 代码在无 torchrun 环境下 `init_parallel`
@@ -262,6 +263,13 @@ sub2api 侧配置：OpenAI 平台 API-Key 类型账号，Base URL 指向网关 `
 7. **系统 CUDA 头文件过旧**：`/usr/include/crt/host_config.h` 是 CUDA 10.2 时代的（拒绝 gcc>8），
    自组 CUDA 12.6 工具链后还需把新 crt 头放到 `<CUDA_HOME>/include/crt` 使其优先解析。
 8. **网关任务 ID 映射**：网关自生成 task_id，查后端时必须换回 `backend_task_id`，否则后端 404。
+9. **长序列 CUDA 非法内存访问（已修复）**：序列 token 数过大时（如 240 帧@768×1376 → L≈75141）
+  Transformer FFN 的 q8 GEMM 触发 `illegal memory access`，且 CUDA 上下文被污染后所有后续任务
+   秒败，只能重启服务恢复。根因：q8_kernels GEMM 内部分配 **M×N 的 int32 中间缓冲且 M 向上对齐到
+   65536**——240 帧 → 131072×14336×4B = 7.5GB，24GB 卡分配失败且扩展层未检查返回值。修复：
+   在 `lightx2v/common/ops/mm/mm_weight.py` 的 int8-q8f `apply()` 中按行分块（32768 行/块），
+   中间缓冲降到 ~1.9GB。补丁见 `deploy/patches/lightx2v-fixes.patch`。修复后 240 帧两个变体
+   均实测通过；362 帧（15s）显存不足被诚实 OOM 拒绝，故网关 `GATEWAY_MAX_FRAMES=240`。
 
 ## 六、目录结构
 

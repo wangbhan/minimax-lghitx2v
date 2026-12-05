@@ -1,0 +1,83 @@
+diff --git a/lightx2v/common/ops/mm/mm_weight.py b/lightx2v/common/ops/mm/mm_weight.py
+index f7d5586..1f96b7e 100755
+--- a/lightx2v/common/ops/mm/mm_weight.py
++++ b/lightx2v/common/ops/mm/mm_weight.py
+@@ -1761,16 +1761,41 @@ class MMWeightWint8channelAint8channeldynamicQ8F(MMWeightQuantTemplate):
+             self.act_quant_func = int8_quantize_triton
+ 
+     def apply(self, input_tensor):
+-        input_tensor_quant, input_tensor_scale = self.act_quant_func(input_tensor)
+-        output_tensor = q8_linear(
+-            input_tensor_quant,
+-            self.weight,
+-            self._get_actual_bias(),
+-            input_tensor_scale.float(),
+-            self.weight_scale,
+-            fuse_gelu=False,
+-            out_dtype=self.infer_dtype,
+-        )
++        # q8_kernels GEMM 内部会分配 M_pad×N 的 int32 中间缓冲（M 对齐到 65536），
++        # 长序列下（如 240 帧 → M=75141 → 7.5GB）在 24GB 卡上分配失败且不被检查，
++        # 表现为 CUDA illegal memory access。按行分块将中间缓冲限制在 ~2GB。
++        orig_shape = input_tensor.shape
++        flat = input_tensor.reshape(-1, orig_shape[-1])
++        M = flat.shape[0]
++        CHUNK = 32768
++        if M <= CHUNK:
++            input_tensor_quant, input_tensor_scale = self.act_quant_func(input_tensor)
++            output_tensor = q8_linear(
++                input_tensor_quant,
++                self.weight,
++                self._get_actual_bias(),
++                input_tensor_scale.float(),
++                self.weight_scale,
++                fuse_gelu=False,
++                out_dtype=self.infer_dtype,
++            )
++        else:
++            bias = self._get_actual_bias()
++            outs = []
++            for i in range(0, M, CHUNK):
++                part = flat[i : i + CHUNK]
++                q, s = self.act_quant_func(part)
++                out_i = q8_linear(
++                    q,
++                    self.weight,
++                    bias if i == 0 else None,
++                    s.float(),
++                    self.weight_scale,
++                    fuse_gelu=False,
++                    out_dtype=self.infer_dtype,
++                )
++                outs.append(out_i.squeeze(0))
++            output_tensor = torch.cat(outs, dim=0).unsqueeze(0)
+         if self.has_lora_branch:
+             return self.add_lora(output_tensor.squeeze(0), input_tensor) if len(output_tensor.shape) == 3 else self.add_lora(output_tensor, input_tensor)
+         return output_tensor.squeeze(0) if len(output_tensor.shape) == 3 else output_tensor
+diff --git a/lightx2v/utils/parallel.py b/lightx2v/utils/parallel.py
+index eba592e..3f47830 100644
+--- a/lightx2v/utils/parallel.py
++++ b/lightx2v/utils/parallel.py
+@@ -85,13 +85,21 @@ def init_parallel(config):
+         # SwiftVR owns its chunk group and validates its parallel settings in the runner.
+         return
+ 
++    if not dist.is_initialized():
++        # Single-process server: no process group, so no parallel mesh is possible.
++        config["tensor_parallel"] = False
++        config["seq_parallel"] = False
++        config["cfg_parallel"] = False
++        config["pipefusion_parallel"] = False
++        return
++
+     tensor_p_size = int(parallel.get("tensor_p_size", 1))
+     cfg_p_size = int(parallel.get("cfg_p_size", 1))
+     seq_p_size = int(parallel.get("seq_p_size", 1))
+     pp_size = int(parallel.get("pp_size", 1))
+     if cfg_p_size > 1 and not config.get("enable_cfg", False):
+         raise ValueError("parallel.cfg_p_size > 1 requires enable_cfg=true")
+-    world_size = dist.get_world_size()
++    world_size = dist.get_world_size() if dist.is_initialized() else 1
+     expected_world_size = tensor_p_size * cfg_p_size * seq_p_size * pp_size
+     if expected_world_size != world_size:
+         raise ValueError(
