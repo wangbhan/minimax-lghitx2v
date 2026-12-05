@@ -157,23 +157,40 @@ async def create_task(request: Request):
     async with httpx.AsyncClient() as client:
         images, videos, audios = [], [], []
         for c in content:
-            t = c.get("type")
+            # Ark 协议 type 为 image_url/video_url/audio_url；按携带的 url 键分类更可靠
+            if c.get("video_url") is not None:
+                kind = "video"
+            elif c.get("audio_url") is not None:
+                kind = "audio"
+            else:
+                kind = "image"
             p = await _resolve_media(client, c, tmpdir)
             if not p:
                 continue
-            if t == "image":
-                images.append(p)
-            elif t == "video":
+            if kind == "video":
                 videos.append(p)
-            elif t == "audio":
+            elif kind == "audio":
                 audios.append(p)
+            else:
+                images.append(p)
 
     backend = _backend_for(model, len(images), len(videos), len(audios))
     is_ref = backend == BACKEND_REF2VA
+    if is_ref and not (images or videos or audios):
+        raise HTTPException(
+            status_code=400,
+            detail="ref2va model requires reference media (image_url/video_url/audio_url) "
+            "in content[]; use the FL2VA model for text-only generation",
+        )
 
     duration = body.get("duration") or 5
     duration = max(4, min(15, float(duration)))
     num_frames = int(duration * 24)
+    # 安全护栏：>96 帧（约 4s）的序列在 INT8 内核上会触发 CUDA 非法内存访问（见 README 踩坑），
+    # 且一次崩溃会毒化 CUDA 上下文导致后续任务全部秒败。根因修复前钳制到已验证安全值。
+    max_frames = int(os.environ.get("GATEWAY_MAX_FRAMES", "96"))
+    if num_frames > max_frames:
+        num_frames = max_frames
     size = _ratio_to_size(body.get("ratio") or "16:9", body.get("resolution") or "768p")
 
     task_id = uuid.uuid4().hex
